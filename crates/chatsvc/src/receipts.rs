@@ -4,7 +4,6 @@ use session::Request;
 
 use crate::error::{Error, Result};
 use crate::messages::{MessageTransport, SessionMessageTransport, encode};
-use crate::pins::DEFAULT_REGION;
 
 const READ_PART: usize = 0;
 const READ_AT_PART: usize = 1;
@@ -64,7 +63,7 @@ pub struct Receipts<T: MessageTransport = SessionMessageTransport> {
 
 impl Receipts<SessionMessageTransport> {
     pub fn new(session: &session::Session) -> Self {
-        Self::with_region(session, DEFAULT_REGION)
+        Self::with_region(session, &crate::region::of(session))
     }
 
     pub fn with_region(session: &session::Session, region: &str) -> Self {

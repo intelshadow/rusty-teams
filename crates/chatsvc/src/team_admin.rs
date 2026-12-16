@@ -4,7 +4,7 @@ use session::{Method, Request, SPACES, Scope, Session};
 use crate::error::Result;
 use crate::language_settings::with_headers;
 use crate::messages::{encode, ensure_success};
-use crate::pins::{CsaTransport, DEFAULT_REGION, SessionTransport};
+use crate::pins::{CsaTransport, SessionTransport};
 
 const MIDDLE_TIER_SCOPE: &str = "user_impersonation";
 const PROVISIONING_RESOURCE: &str = "https://templates.teams.microsoft.com";
@@ -101,7 +101,7 @@ impl TeamAdmin<SessionTransport> {
                 session,
                 Scope::new(PROVISIONING_RESOURCE, PROVISIONING_SCOPE),
             ),
-            DEFAULT_REGION,
+            &crate::region::of(session),
         )
     }
 }

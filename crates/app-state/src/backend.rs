@@ -28,6 +28,8 @@ const FORWARD_HEAL_PAUSE: Duration = Duration::from_secs(2);
 /// Between two chats whose list line is looked up after a sync.
 const LINE_FILL_PAUSE: Duration = Duration::from_millis(500);
 const CONNECT_RETRY: Duration = Duration::from_secs(8);
+/// The region lookup at sign-in waits this long at most, then the sync starts on the fallback.
+const REGION_TIMEOUT: Duration = Duration::from_secs(15);
 /// Personal accounts stay on the stop message. A later work sign-in in the same browser is picked up without a restart, and without the 8s sign-in loop.
 const UNSUPPORTED_RETRY: Duration = Duration::from_secs(60);
 /// How often the chat list and the folders are read again while live updates are off or failing,
@@ -383,9 +385,12 @@ async fn supervise(
         return;
     }
     let home = Home::connect(account, transport, &events).await;
+    // Before any client is built: their URLs carry the region (a wrong one answers 404).
+    prepare_region(&home.session, &store).await;
     let watches = OrgWatches::default();
     tokio::spawn(org_list(
         home.session.clone(),
+        store.clone(),
         watches.clone(),
         events.clone(),
     ));
@@ -710,16 +715,55 @@ async fn msal_key_loop(session: Session) {
     }
 }
 
+/// Where the home org's store keeps the region `authz` gave a tenant, for the next start.
+const REGION_META: &str = "chat_region";
+
+fn region_meta_key(tenant: Option<&str>) -> String {
+    match tenant {
+        Some(tenant) => format!("{REGION_META}.{tenant}"),
+        None => REGION_META.to_owned(),
+    }
+}
+
+/// Makes the tenant's service region known before its clients are built. The region a previous
+/// start found is used at once and `authz` is asked again in the background, so a start from the
+/// cache does not wait for the network. The first start waits for `authz`, at most
+/// `REGION_TIMEOUT`, and falls back to `chatsvc::region::FALLBACK` (or the home tenant's region)
+/// without an answer.
+async fn prepare_region(session: &Session, store: &Arc<Store>) {
+    let key = region_meta_key(session.tenant());
+    let saved = store.meta(&key).ok().flatten();
+    if saved.is_some_and(|saved| chatsvc::region::remember(session, &saved)) {
+        let (session, store) = (session.clone(), store.clone());
+        tokio::spawn(async move { refresh_region(&session, &store, &key).await });
+        return;
+    }
+    refresh_region(session, store, &key).await;
+}
+
+async fn refresh_region(session: &Session, store: &Store, key: &str) {
+    match tokio::time::timeout(REGION_TIMEOUT, chatsvc::region::resolve(session)).await {
+        Ok(Some(region)) => {
+            let _ = store.set_meta(key, &region);
+        }
+        _ => crate::diagnostics::record(format!(
+            "region: authz gave none, using {}",
+            chatsvc::region::of(session)
+        )),
+    }
+}
+
 /// Fetches the account's organizations once per start, retried a few times while sign-in settles,
 /// and keeps every guest org that has not been open live for notifications. An org left because
 /// its sign-in failed gets no watch either: its token searches would reload the shared Teams tab
 /// on every retry.
-async fn org_list(home: Session, watches: OrgWatches, events: EventSender) {
+async fn org_list(home: Session, store: Arc<Store>, watches: OrgWatches, events: EventSender) {
     for _ in 0..ORG_LIST_ATTEMPTS {
         match chatsvc::list_tenants(&home).await {
             Ok(tenants) => {
                 let own_ids = crate::org_watch::own_ids(&home, &tenants).await;
                 let mut orgs = Vec::with_capacity(tenants.len());
+                let mut guests = Vec::new();
                 for tenant in tenants {
                     let org = app_base::orgs::Org {
                         id: tenant.id,
@@ -727,20 +771,28 @@ async fn org_list(home: Session, watches: OrgWatches, events: EventSender) {
                         guest: tenant.guest,
                     };
                     if org.guest {
-                        watches.start(
-                            &org.id,
-                            crate::org_watch::watch(
-                                home.in_tenant(&org.id),
-                                org.clone(),
-                                tenant.user_id,
-                                own_ids.clone(),
-                                events.clone(),
-                            ),
-                        );
+                        guests.push((org.clone(), tenant.user_id));
                     }
                     orgs.push(org);
                 }
                 let _ = events.send(BackendEvent::Orgs(orgs));
+                for (org, user_id) in guests {
+                    let id = org.id.clone();
+                    // One tenant after another, before its watch builds clients: token searches
+                    // for a guest tenant reload the shared Teams tab.
+                    let guest = home.in_tenant(&org.id);
+                    prepare_region(&guest, &store).await;
+                    watches.start(
+                        &id,
+                        crate::org_watch::watch(
+                            guest,
+                            org,
+                            user_id,
+                            own_ids.clone(),
+                            events.clone(),
+                        ),
+                    );
+                }
                 return;
             }
             Err(error) => {

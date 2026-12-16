@@ -7,7 +7,7 @@ use crate::chat_notifications::{
 };
 use crate::error::{Error, Result};
 use crate::messages::{MessageTransport, SessionMessageTransport, encode, ensure_success};
-use crate::pins::DEFAULT_REGION;
+
 use crate::read_horizon::{self, ReadHorizon};
 
 const PAGE_SIZE: usize = 200;
@@ -41,7 +41,7 @@ pub struct Conversations<T: MessageTransport = SessionMessageTransport> {
 
 impl Conversations<SessionMessageTransport> {
     pub fn new(session: &Session) -> Self {
-        Self::with_region(session, DEFAULT_REGION)
+        Self::with_region(session, &crate::region::of(session))
     }
 
     pub fn with_region(session: &Session, region: &str) -> Self {

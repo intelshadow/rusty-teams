@@ -4,7 +4,7 @@ use session::{Method, Request, SPACES, Scope, Session};
 use crate::error::{Error, Result};
 use crate::language_settings::with_headers;
 use crate::messages::{MessageTransport, SessionMessageTransport, ensure_success};
-use crate::pins::{CsaTransport, DEFAULT_REGION, SessionTransport};
+use crate::pins::{CsaTransport, SessionTransport};
 use crate::settings::UserSettings;
 use crate::sounds::{AlertSound, Ringtone, RingtoneAssignments, RingtoneCallType};
 
@@ -218,7 +218,7 @@ impl SoundSettingsClient {
         SoundSettingsClient::with_transports(
             UserSettings::new(session),
             SessionTransport::with_scope(session, Scope::new(SPACES, SKYPE_SCOPE)),
-            DEFAULT_REGION,
+            &crate::region::of(session),
         )
     }
 }

@@ -41,6 +41,7 @@ pub mod realtime;
 pub mod recap;
 pub mod receipts;
 pub mod recording_policy;
+pub mod region;
 pub mod saved;
 pub mod settings;
 pub mod sound_settings;

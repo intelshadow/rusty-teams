@@ -9,7 +9,6 @@ use crate::messages::{
     DEFAULT_RETRY_DELAY, MessageTransport, SessionMessageTransport, encode, ensure_success,
     new_client_message_id,
 };
-use crate::pins::DEFAULT_REGION;
 
 const SCHEDULED_DRAFT: &str = "ScheduledDraft";
 const NOT_FOUND_RETRIES: u32 = 3;
@@ -35,7 +34,7 @@ pub struct ScheduledDrafts<T: MessageTransport = SessionMessageTransport> {
 
 impl ScheduledDrafts<SessionMessageTransport> {
     pub fn new(session: &Session) -> Self {
-        Self::with_region(session, DEFAULT_REGION)
+        Self::with_region(session, &crate::region::of(session))
     }
 
     pub fn with_region(session: &Session, region: &str) -> Self {

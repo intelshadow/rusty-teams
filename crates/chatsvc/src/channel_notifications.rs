@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use session::{Method, Request, Scope, Session};
 
 use crate::error::{Error, Result};
-use crate::pins::{CsaTransport, DEFAULT_REGION, SessionTransport};
+use crate::pins::{CsaTransport, SessionTransport};
 
 pub const NSS_RESOURCE: &str = "https://uis.teams.microsoft.com";
 const NSS_SCOPE: &str = "user_impersonation";
@@ -107,7 +107,7 @@ impl ChannelSettings<SessionTransport> {
     pub fn new(session: &Session) -> Self {
         ChannelSettings::with_transport(
             SessionTransport::with_scope(session, Scope::new(NSS_RESOURCE, NSS_SCOPE)),
-            DEFAULT_REGION,
+            &crate::region::of(session),
         )
     }
 }

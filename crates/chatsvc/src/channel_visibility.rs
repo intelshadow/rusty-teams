@@ -4,7 +4,6 @@ use session::{Method, Request, Session};
 use crate::error::Result;
 use crate::members::{threads_url, user_mri};
 use crate::messages::{MessageTransport, SessionMessageTransport, encode, ensure_success};
-use crate::pins::DEFAULT_REGION;
 
 const FAVORITE_PROPERTY: &str = "favorite";
 const GENERAL_FAVORITE_PROPERTY: &str = "isGeneralChannelFavorite";
@@ -89,7 +88,10 @@ pub struct ChannelVisibility<T: MessageTransport = SessionMessageTransport> {
 
 impl ChannelVisibility<SessionMessageTransport> {
     pub fn new(session: &Session) -> Self {
-        ChannelVisibility::with_transport(SessionMessageTransport::new(session), DEFAULT_REGION)
+        ChannelVisibility::with_transport(
+            SessionMessageTransport::new(session),
+            &crate::region::of(session),
+        )
     }
 }
 

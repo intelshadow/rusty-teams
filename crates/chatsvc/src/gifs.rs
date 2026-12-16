@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 use session::{ApiResponse, Method, Request, Session};
 
-use crate::cards::{CardTransport, DEFAULT_MT_REGION, SessionCardTransport, spaces_scope};
+use crate::cards::{CardTransport, SessionCardTransport, spaces_scope};
 use crate::error::{Error, Result};
 
 const FORBIDDEN_STATUS: u16 = 403;
@@ -27,7 +27,10 @@ pub struct Gifs<T: CardTransport = SessionCardTransport> {
 
 impl Gifs<SessionCardTransport> {
     pub fn new(session: &Session) -> Self {
-        Gifs::with_transport(SessionCardTransport::new(session), DEFAULT_MT_REGION)
+        Gifs::with_transport(
+            SessionCardTransport::new(session),
+            &crate::region::of(session),
+        )
     }
 }
 

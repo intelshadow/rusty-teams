@@ -5,7 +5,7 @@ use session::{Method, Request, SPACES, Scope, Session};
 use crate::error::Result;
 use crate::language_settings::with_headers;
 use crate::messages::{encode, ensure_success};
-use crate::pins::{CsaTransport, DEFAULT_REGION, SessionTransport};
+use crate::pins::{CsaTransport, SessionTransport};
 
 const SKYPE_SCOPE: &str = "user_impersonation";
 const ORGID_PREFIX: &str = "8:orgid:";
@@ -33,7 +33,7 @@ pub struct UserProfiles<T: CsaTransport = SessionTransport> {
 impl UserProfiles<SessionTransport> {
     pub fn new(session: &Session) -> Self {
         let transport = SessionTransport::with_scope(session, Scope::new(SPACES, SKYPE_SCOPE));
-        UserProfiles::with_transport(transport, DEFAULT_REGION)
+        UserProfiles::with_transport(transport, &crate::region::of(session))
     }
 }
 

@@ -18,8 +18,6 @@ pub use teams::{
 };
 pub use transport::{CSA_RESOURCE, CSA_SCOPE, CsaTransport, SessionTransport, SkypeTokenTransport};
 
-pub const DEFAULT_REGION: &str = "emea";
-
 pub struct Pins<T: CsaTransport = SessionTransport> {
     transport: T,
     base_url: String,
@@ -28,7 +26,7 @@ pub struct Pins<T: CsaTransport = SessionTransport> {
 
 impl Pins<SessionTransport> {
     pub fn new(session: &Session) -> Self {
-        Self::with_region(session, DEFAULT_REGION)
+        Self::with_region(session, &crate::region::of(session))
     }
 
     pub fn with_region(session: &Session, region: &str) -> Self {
@@ -38,7 +36,10 @@ impl Pins<SessionTransport> {
 
 impl Pins<SkypeTokenTransport> {
     pub fn with_skype_token(session: &Session) -> Self {
-        Pins::with_transport(SkypeTokenTransport::new(session), DEFAULT_REGION)
+        Pins::with_transport(
+            SkypeTokenTransport::new(session),
+            &crate::region::of(session),
+        )
     }
 }
 

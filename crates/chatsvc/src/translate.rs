@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 use crate::error::{Error, Result};
 use crate::messages::{MessageTransport, Messages, encode, ensure_success};
-use crate::pins::{CsaTransport, DEFAULT_REGION, SessionTransport};
+use crate::pins::{CsaTransport, SessionTransport};
 
 const LIST_VIEW: &str = "msnp24Equivalent";
 const USE_ACS_HEADER: &str = "x-ms-use-acs-translation";
@@ -201,7 +201,7 @@ pub struct Translator<T: CsaTransport = SessionTransport> {
 
 impl Translator<SessionTransport> {
     pub fn new(session: &Session) -> Self {
-        Self::with_region(session, DEFAULT_REGION)
+        Self::with_region(session, &crate::region::of(session))
     }
 
     pub fn with_region(session: &Session, region: &str) -> Self {

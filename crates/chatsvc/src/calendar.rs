@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use session::{ApiResponse, Method, Request, Session};
 
-use crate::cards::{CardTransport, DEFAULT_MT_REGION, SessionCardTransport, spaces_scope};
+use crate::cards::{CardTransport, SessionCardTransport, spaces_scope};
 use crate::error::{Error, Result};
 
 mod availability;
@@ -267,8 +267,10 @@ fn backend_refused(response: &ApiResponse) -> bool {
 
 impl Calendar<SessionCardTransport> {
     pub fn new(session: &Session) -> Self {
-        let mut calendar =
-            Calendar::with_transport(SessionCardTransport::new(session), DEFAULT_MT_REGION);
+        let mut calendar = Calendar::with_transport(
+            SessionCardTransport::new(session),
+            &crate::region::of(session),
+        );
         calendar.prefer_classic = shared_route_choice(session.tenant());
         calendar
     }

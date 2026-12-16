@@ -19,7 +19,8 @@ use crate::video_layout::MediaDescription;
 
 pub const EPCONV_URL: &str = "https://api-emea.flightproxy.teams.microsoft.com/api/v2/epconv";
 pub const ECHO_BOT_MRI: &str = "28:cf28171e-fcfd-47e4-a1d6-79460b0b3ca0";
-pub const CHATSVC_REGION: &str = "emea";
+/// The region before `authz` answered; live requests use `chatsvc::region::of`.
+pub const CHATSVC_REGION: &str = chatsvc::region::FALLBACK;
 const CLIENT_HEADER: &str = "SkypeSpaces/1415/26091712213/os=windows; osVer=NT 10.0; deviceType=computer; browser=chrome; browserVer=155.0.0.0/TsCallingVersion=2026.36.01.5/Ovb=97a9cc3f0dd74681da27f28dfcebcf05da30ef6e";
 const PLATFORM_NAME: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36";
 const SDP_CONTENT_TYPE: &str = "application/sdp-ngc-1.0";
@@ -1611,7 +1612,7 @@ pub async fn find_echo_bot_thread(
         format!("19:{self_object_id}_{bot_id}@unq.gbl.spaces"),
         format!("19:{bot_id}_{self_object_id}@unq.gbl.spaces"),
     ] {
-        let url = chatsvc::conversations::thread_url(CHATSVC_REGION, &thread_id);
+        let url = chatsvc::conversations::thread_url(&chatsvc::region::of(session), &thread_id);
         let response = session
             .batch(&[Request::get(url)], &ic3_scope())
             .await?
@@ -1629,7 +1630,7 @@ pub async fn ensure_echo_bot_thread(session: &Session, self_object_id: &str) -> 
         return Ok(thread_id);
     }
     let self_mri = format!("8:orgid:{self_object_id}");
-    match chatsvc::ThreadMembers::with_region(session, CHATSVC_REGION)
+    match chatsvc::ThreadMembers::new(session)
         .create_one_to_one(&[self_mri, ECHO_BOT_MRI.to_owned()])
         .await
     {

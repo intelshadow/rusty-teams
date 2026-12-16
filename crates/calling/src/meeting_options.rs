@@ -3,7 +3,7 @@ use session::{Method, Request, SPACES, Scope, Session};
 
 use crate::error::{Error, Result};
 use crate::organizer::restrictions_value;
-use crate::signaling::{CHATSVC_REGION, MeetingTarget};
+use crate::signaling::MeetingTarget;
 use crate::whiteboard::encoded;
 
 const OPTIONS_SCOPE: &str = "user_impersonation";
@@ -172,16 +172,16 @@ fn coordinates(target: &MeetingTarget) -> String {
     )
 }
 
-pub fn read_url(target: &MeetingTarget) -> String {
+pub fn read_url(region: &str, target: &MeetingTarget) -> String {
     format!(
-        "{READ_HOST}/api/mt/{CHATSVC_REGION}//beta/meetings/v1/options/{}/0?monarch=true",
+        "{READ_HOST}/api/mt/{region}//beta/meetings/v1/options/{}/0?monarch=true",
         coordinates(target)
     )
 }
 
-pub fn write_url(target: &MeetingTarget) -> String {
+pub fn write_url(region: &str, target: &MeetingTarget) -> String {
     format!(
-        "{LIVE_HOST}/api/mt/{CHATSVC_REGION}/beta/meetings/v1/options/{}/0/0?monarch=true",
+        "{LIVE_HOST}/api/mt/{region}/beta/meetings/v1/options/{}/0/0?monarch=true",
         coordinates(target)
     )
 }
@@ -203,7 +203,10 @@ fn scope() -> Scope {
 }
 
 pub async fn fetch(session: &Session, target: &MeetingTarget) -> Result<MeetingOptions> {
-    let request = with_headers(Request::get(read_url(target)), "meeting-options-dialog");
+    let request = with_headers(
+        Request::get(read_url(&chatsvc::region::of(session), target)),
+        "meeting-options-dialog",
+    );
     let response = session.send(request, &scope()).await?;
     MeetingOptions::from_response(&response.body).ok_or_else(|| {
         Error::Signaling("meeting options answer without the expected options".into())
@@ -221,7 +224,11 @@ pub fn write_failed(body: &Value) -> bool {
 
 pub async fn write(session: &Session, target: &MeetingTarget, change: &OptionWrite) -> Result<()> {
     let mut request = with_headers(
-        Request::with_body(Method::Post, write_url(target), change.body()),
+        Request::with_body(
+            Method::Post,
+            write_url(&chatsvc::region::of(session), target),
+            change.body(),
+        ),
         "meeting-options-dialog",
     );
     request
@@ -269,11 +276,11 @@ mod tests {
     #[test]
     fn the_read_url_keeps_the_double_slash_and_the_write_url_adds_a_zero() {
         assert_eq!(
-            read_url(&target()),
+            read_url("emea", &target()),
             "https://teams.microsoft.com/api/mt/emea//beta/meetings/v1/options/00000000-0000-0000-0000-000000000001/00000000-0000-0000-0000-000000000002/19%3Ameeting_abc%40thread.v2/0?monarch=true"
         );
         assert_eq!(
-            write_url(&target()),
+            write_url("emea", &target()),
             "https://teams.cloud.microsoft/api/mt/emea/beta/meetings/v1/options/00000000-0000-0000-0000-000000000001/00000000-0000-0000-0000-000000000002/19%3Ameeting_abc%40thread.v2/0/0?monarch=true"
         );
     }

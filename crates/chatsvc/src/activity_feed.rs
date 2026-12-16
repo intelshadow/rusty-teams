@@ -7,7 +7,6 @@ use session::{Method, Request, Session};
 
 use crate::error::{Error, Result};
 use crate::messages::{MessageTransport, SessionMessageTransport, encode, ensure_success};
-use crate::pins::DEFAULT_REGION;
 
 pub const ACTIVITY_FEED_ID: &str = "48:notifications";
 const PAGE_SIZE: usize = 200;
@@ -94,7 +93,10 @@ pub struct ActivityFeed<T: MessageTransport = SessionMessageTransport> {
 
 impl ActivityFeed<SessionMessageTransport> {
     pub fn new(session: &Session) -> Self {
-        ActivityFeed::with_transport(SessionMessageTransport::new(session), DEFAULT_REGION)
+        ActivityFeed::with_transport(
+            SessionMessageTransport::new(session),
+            &crate::region::of(session),
+        )
     }
 }
 

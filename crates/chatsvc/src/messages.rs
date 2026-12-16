@@ -6,7 +6,6 @@ use serde_json::{Value, json};
 use session::{ApiResponse, IC3, Method, Request, Scope, Session};
 
 use crate::error::{Error, Result};
-use crate::pins::DEFAULT_REGION;
 
 const MESSAGES_SCOPE: &str = "Teams.AccessAsUser.All";
 pub fn messages_scope() -> Scope {
@@ -102,7 +101,7 @@ pub struct Messages<T: MessageTransport = SessionMessageTransport> {
 
 impl Messages<SessionMessageTransport> {
     pub fn new(session: &Session) -> Self {
-        Self::with_region(session, DEFAULT_REGION)
+        Self::with_region(session, &crate::region::of(session))
     }
 
     pub fn with_region(session: &Session, region: &str) -> Self {

@@ -2,7 +2,7 @@ use serde_json::Value;
 use session::{Method, Request, SPACES, Scope, Session};
 
 use crate::error::{Error, Result};
-use crate::signaling::{CHATSVC_REGION, MeetingTarget};
+use crate::signaling::MeetingTarget;
 use crate::trouter_events::find_key;
 
 const WHITEBOARD_HOST: &str = "whiteboard.microsoft.com";
@@ -64,9 +64,9 @@ pub(crate) fn encoded(component: &str) -> String {
         .collect()
 }
 
-pub fn board_url(target: &MeetingTarget, meeting_title: &str) -> String {
+pub fn board_url(region: &str, target: &MeetingTarget, meeting_title: &str) -> String {
     format!(
-        "https://teams.cloud.microsoft/api/mt/{CHATSVC_REGION}/beta/meetings/fluidboard?threadId={}&messageId=0&organizerId={}&tenantId={}&meetingTitle={}",
+        "https://teams.cloud.microsoft/api/mt/{region}/beta/meetings/fluidboard?threadId={}&messageId=0&organizerId={}&tenantId={}&meetingTitle={}",
         encoded(&target.thread_id),
         encoded(&target.organizer_id),
         encoded(&target.tenant_id),
@@ -81,7 +81,11 @@ pub async fn fetch_board(
 ) -> Result<String> {
     let request = Request {
         method: Method::Get,
-        ..Request::get(board_url(target, meeting_title))
+        ..Request::get(board_url(
+            &chatsvc::region::of(session),
+            target,
+            meeting_title,
+        ))
     };
     let response = session
         .send(request, &Scope::new(SPACES, BOARD_SCOPE))
@@ -163,7 +167,7 @@ mod tests {
             organizer_id: "o-1".into(),
             meeting_data: None,
         };
-        let url = board_url(&target, "Q3 plan");
+        let url = board_url("emea", &target, "Q3 plan");
         assert!(
             url.starts_with("https://teams.cloud.microsoft/api/mt/emea/beta/meetings/fluidboard?")
         );

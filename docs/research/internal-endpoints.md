@@ -129,6 +129,7 @@ Base and token resource come from `POST teams.cloud.microsoft/api/authsvc/v1.0/a
 | Host + path | Method | Module | Used for | R/W | Graph? |
 |---|---|---|---|---|---|
 | `teams.cloud.microsoft/api/authsvc/v1.0/authz` | POST | `crates/chatsvc/assets/discover_host.js`, `crates/chatsvc/src/realtime/host.rs` | Trouter host discovery | R | no |
+| `teams.cloud.microsoft/api/authsvc/v1.0/authz` | POST | `crates/chatsvc/assets/chat_region.js`, `crates/chatsvc/src/region.rs` | the account's `{region}` in the chatsvc, CSA, MT and NSS paths: `regionGtms.chatServiceAfd` path, else the `regionGtms.chatService` host, else `region`; `emea` until it answers | R | no |
 | `teams.cloud.microsoft/registrar/prod/V2/registrations`, `/registrations/{endpointId}` | POST, DELETE | `crates/chatsvc/assets/trouter.js` (run by `crates/chatsvc/src/realtime/runner.rs`) | register / unregister push endpoint | W | no |
 | `wss://{host}/v4/c?...` (default `go-eu.trouter.teams.microsoft.com`) | WebSocket | `crates/chatsvc/assets/trouter.js`, `crates/chatsvc/src/realtime/host.rs` | messages, presence, call events | R | no - Graph notifications need a public webhook |
 | `{trouterUri}callAgent/{callId}/...` | inbound | `crates/calling/src/trouter_events.rs`, `crates/calling/src/engine.rs` | callback URLs handed to the call controller | R | no |

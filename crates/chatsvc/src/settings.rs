@@ -3,7 +3,6 @@ use session::{Method, Request, Session};
 
 use crate::error::{Error, Result};
 use crate::messages::{MessageTransport, SessionMessageTransport, ensure_success};
-use crate::pins::DEFAULT_REGION;
 
 const SETTINGS_KEY: &str = "simpleCollabUserSettings";
 const SETTINGS_ID: &str = "simpleCollabUserSettingsId";
@@ -74,7 +73,7 @@ pub struct UserSettings<T: MessageTransport = SessionMessageTransport> {
 
 impl UserSettings<SessionMessageTransport> {
     pub fn new(session: &Session) -> Self {
-        Self::with_region(session, DEFAULT_REGION)
+        Self::with_region(session, &crate::region::of(session))
     }
 
     pub fn with_region(session: &Session, region: &str) -> Self {

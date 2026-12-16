@@ -3,9 +3,7 @@ use session::{ApiResponse, Method, Request, SPACES, Scope, Session};
 
 use crate::error::{Error, Result};
 use crate::messages::{encode, messages_scope};
-use crate::pins::DEFAULT_REGION;
 
-pub const DEFAULT_MT_REGION: &str = "emea";
 pub const FALLBACK_INVOKE_REGION: &str = "de";
 const SPACES_SCOPE: &str = "user_impersonation";
 const TOKEN_PLACEHOLDER: &str = "@@rusty-teams-user-aad-token@@";
@@ -141,8 +139,8 @@ impl CardActions<SessionCardTransport> {
     pub fn new(session: &Session) -> Self {
         CardActions::with_transport(
             SessionCardTransport::new(session),
-            DEFAULT_REGION,
-            DEFAULT_MT_REGION,
+            &crate::region::of(session),
+            &crate::region::of(session),
         )
     }
 }

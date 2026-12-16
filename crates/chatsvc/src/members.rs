@@ -3,7 +3,6 @@ use session::{Method, Request, Session};
 
 use crate::error::{Error, Result};
 use crate::messages::{MessageTransport, SessionMessageTransport, encode, ensure_success};
-use crate::pins::DEFAULT_REGION;
 
 const ORGID_PREFIX: &str = "8:orgid:";
 const MEMBER_ROLE: &str = "Admin";
@@ -199,7 +198,7 @@ pub struct ThreadMembers<T: MessageTransport = SessionMessageTransport> {
 
 impl ThreadMembers<SessionMessageTransport> {
     pub fn new(session: &Session) -> Self {
-        Self::with_region(session, DEFAULT_REGION)
+        Self::with_region(session, &crate::region::of(session))
     }
 
     pub fn with_region(session: &Session, region: &str) -> Self {

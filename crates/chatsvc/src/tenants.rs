@@ -2,7 +2,7 @@
 use serde_json::Value;
 use session::{Method, Session};
 
-use crate::cards::{DEFAULT_MT_REGION, spaces_scope};
+use crate::cards::spaces_scope;
 use crate::error::{Error, Result};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -17,8 +17,8 @@ pub struct Tenant {
 
 /// Every tenant of the account, home tenant first.
 pub async fn list_tenants(session: &Session) -> Result<Vec<Tenant>> {
-    let url =
-        format!("https://teams.cloud.microsoft/api/mt/{DEFAULT_MT_REGION}/beta/users/tenants");
+    let region = crate::region::of(session);
+    let url = format!("https://teams.cloud.microsoft/api/mt/{region}/beta/users/tenants");
     let answer = session
         .request(Method::Get, &url, &spaces_scope(), None)
         .await?;

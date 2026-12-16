@@ -6,7 +6,7 @@ use session::{Request, Scope, Session};
 
 use crate::error::{Error, Result};
 use crate::messages::{MessageTransport, SessionMessageTransport, encode, ensure_success};
-use crate::pins::{CSA_RESOURCE, CSA_SCOPE, CsaTransport, DEFAULT_REGION, SessionTransport};
+use crate::pins::{CSA_RESOURCE, CSA_SCOPE, CsaTransport, SessionTransport};
 
 const VIEW: &str = "view=msnp24Equivalent";
 
@@ -35,8 +35,9 @@ pub struct MessagePage {
 
 /// One chat with its members and meeting details, from the chat service aggregator.
 pub async fn aggregator_chat(session: &Session, chat_id: &str) -> Result<Value> {
+    let region = crate::region::of(session);
     let url = format!(
-        "https://teams.cloud.microsoft/api/csa/{DEFAULT_REGION}/api/v1/teams/users/me/chats/{}",
+        "https://teams.cloud.microsoft/api/csa/{region}/api/v1/teams/users/me/chats/{}",
         encode(chat_id)
     );
     let transport = SessionTransport::with_scope(session, Scope::new(CSA_RESOURCE, CSA_SCOPE));
@@ -53,7 +54,10 @@ pub struct ChatListing<T: MessageTransport = SessionMessageTransport> {
 
 impl ChatListing<SessionMessageTransport> {
     pub fn new(session: &Session) -> Self {
-        ChatListing::with_transport(SessionMessageTransport::new(session), DEFAULT_REGION)
+        ChatListing::with_transport(
+            SessionMessageTransport::new(session),
+            &crate::region::of(session),
+        )
     }
 }
 

@@ -3,7 +3,7 @@ use session::{Request, Session};
 
 use crate::error::Result;
 use crate::relay::ic3_scope;
-use crate::signaling::{CHATSVC_REGION, MeetingTarget};
+use crate::signaling::MeetingTarget;
 
 const LIVE_STATE_PREFIX: &str = "awareness_conversationLiveState";
 const MEETING_PROPERTY: &str = "meeting";
@@ -116,7 +116,7 @@ pub fn live_meeting(thread_id: &str, properties: &Value, now_unix: i64) -> Optio
 }
 
 pub async fn fetch_live_meeting(session: &Session, thread_id: &str) -> Result<Option<LiveMeeting>> {
-    let url = chatsvc::conversations::thread_url(CHATSVC_REGION, thread_id);
+    let url = chatsvc::conversations::thread_url(&chatsvc::region::of(session), thread_id);
     let response = session.send(Request::get(url), &ic3_scope()).await?;
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

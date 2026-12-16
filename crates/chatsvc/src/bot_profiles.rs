@@ -4,7 +4,7 @@ use session::{Method, Request, SPACES, Scope, Session};
 use crate::error::Result;
 use crate::language_settings::with_headers;
 use crate::messages::ensure_success;
-use crate::pins::{CsaTransport, DEFAULT_REGION, SessionTransport};
+use crate::pins::{CsaTransport, SessionTransport};
 
 const SKYPE_SCOPE: &str = "user_impersonation";
 const BOT_MRI_PREFIX: &str = "28:";
@@ -28,7 +28,7 @@ pub struct BotProfiles<T: CsaTransport = SessionTransport> {
 impl BotProfiles<SessionTransport> {
     pub fn new(session: &Session) -> Self {
         let transport = SessionTransport::with_scope(session, Scope::new(SPACES, SKYPE_SCOPE));
-        BotProfiles::with_transport(transport, DEFAULT_REGION)
+        BotProfiles::with_transport(transport, &crate::region::of(session))
     }
 }
 

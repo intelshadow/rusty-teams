@@ -7,7 +7,7 @@ use crate::messages::ensure_success;
 use crate::messaging_policy::{
     messaging_policy_body, parse_allow_paste_internet_image, parse_allow_priority_messages,
 };
-use crate::pins::{CsaTransport, DEFAULT_REGION, SessionTransport};
+use crate::pins::{CsaTransport, SessionTransport};
 use crate::recording_policy::{RecordingPolicy, parse_recording_policy, recording_policy_body};
 use crate::translate::language_code;
 
@@ -162,7 +162,7 @@ pub struct LanguageSettingsClient<T: CsaTransport = SessionTransport> {
 
 impl LanguageSettingsClient<SessionTransport> {
     pub fn new(session: &Session) -> Self {
-        Self::with_region(session, DEFAULT_REGION)
+        Self::with_region(session, &crate::region::of(session))
     }
 
     pub fn with_region(session: &Session, region: &str) -> Self {
