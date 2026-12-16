@@ -302,8 +302,8 @@ fn remove_calendar_credentials(targets: &[PathBuf]) {
 
 /// The managed sign-in browser profiles of both contexts (Chromium and Firefox), their mode
 /// files and the MCAS marker of the old tenant. A Flatpak browser's profiles are in its own
-/// data folder unless the app runs as a Flatpak too; every known one is cleared, since the user
-/// may have switched browsers.
+/// data folder unless the app runs as a Flatpak too, a snap browser's in its `common` folder;
+/// every known one is cleared, since the user may have switched browsers.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn browser_profiles(account: &Account) -> Vec<PathBuf> {
     let Some(config) = crate::linux_browser::account_browser_config(
@@ -315,8 +315,13 @@ fn browser_profiles(account: &Account) -> Vec<PathBuf> {
     let Some(parent) = config.mode_file.parent() else {
         return Vec::new();
     };
+    // A snap browser keeps them in its own `~/snap/<name>/common`.
     let flatpak_folders = directories::BaseDirs::new()
-        .map(|base| browser::flatpak_profile_folders(base.home_dir()))
+        .map(|base| {
+            let mut folders = browser::flatpak_profile_folders(base.home_dir());
+            folders.extend(browser::snap_profile_folders(base.home_dir()));
+            folders
+        })
         .unwrap_or_default();
     profile_paths(account, parent, &flatpak_folders)
 }
