@@ -634,6 +634,22 @@ fn resolve_copy_items(mut items: Vec<CopyItem>, cx: &mut App) -> String {
         .join("\n")
 }
 
+/// Linux "select to copy": a finished mouse selection goes to the primary
+/// selection, where a middle click in another app pastes it, as GTK and Qt
+/// apps do. The text is the one `Copy` would put on the clipboard; the
+/// clipboard itself is left alone.
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+fn publish_primary_selection(state: &Entity<WindowSelectionState>, cx: &mut App) {
+    let items = state.read(cx).copy_items(cx);
+    let text = resolve_copy_items(items, cx).trim().to_string();
+    if !text.is_empty() {
+        cx.write_to_primary(gpui::ClipboardItem::new_string(text));
+    }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+fn publish_primary_selection(_: &Entity<WindowSelectionState>, _: &mut App) {}
+
 fn dispatch_clear_handlers(handlers: Vec<ClearHandler>, cx: &mut App) {
     for handler in handlers {
         handler(cx);
@@ -1104,6 +1120,9 @@ struct WindowSelectionState {
     pending_extension_anchor: Option<SelectionEndpoint>,
     is_selecting: bool,
     did_hit_text: bool,
+    /// A mouse selection ended; the next painted frame hands its text to the
+    /// Linux primary selection.
+    primary_pending: bool,
     frame_generation: u64,
     finish_frame_scheduled: bool,
     refresh_held_cursor: bool,
@@ -2632,6 +2651,9 @@ fn paint_text_selection(state: &Entity<WindowSelectionState>, window: &mut Windo
             };
             let handlers = state.update(cx, |state, cx| state.finish_frame(cx));
             dispatch_clear_handlers(handlers, cx);
+            if state.update(cx, |state, _| std::mem::take(&mut state.primary_pending)) {
+                publish_primary_selection(&state, cx);
+            }
             // Direct participant scrolling produces no wheel event. Refresh
             // the held cursor after paint registers the new scroll geometry.
             let refresh_cursor = state.update(cx, |state, cx| {
@@ -2836,14 +2858,26 @@ fn paint_text_selection(state: &Entity<WindowSelectionState>, window: &mut Windo
     });
 
     let mouse_up_state = state.downgrade();
-    window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
+    window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
         if phase.bubble()
             && let Some(state) = mouse_up_state.upgrade()
         {
+            let was_selecting = state.read(cx).is_selecting;
             state.update(cx, |state, cx| {
                 state.mouse_down_prepared = false;
                 state.end(cx)
             });
+            // A drag selects while the button is down; a double or triple
+            // click selects its word or line at once.
+            if cfg!(any(target_os = "linux", target_os = "freebsd"))
+                && event.button == MouseButton::Left
+                && (was_selecting || event.click_count >= 2)
+            {
+                // Participants hand out their selected text from the snapshot
+                // the next frame paints.
+                state.update(cx, |state, _| state.primary_pending = true);
+                window.refresh();
+            }
         }
     });
 

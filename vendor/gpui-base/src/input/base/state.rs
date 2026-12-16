@@ -106,6 +106,7 @@ actions!(
         Copy,
         Cut,
         Paste,
+        PastePrimary,
         Undo,
         Redo,
         MoveToStartOfLine,
@@ -2429,6 +2430,9 @@ impl<M: InputModeKind> InputBaseState<M> {
         if self.active_selection().is_empty() {
             self.active_selection_mut().reversed = false;
         }
+        if event.button == MouseButton::Left && self.selecting {
+            self.publish_primary_selection(cx);
+        }
         self.selecting = false;
         self.selected_word_range = None;
         self.column_select_start = None;
@@ -2696,6 +2700,77 @@ impl<M: InputModeKind> InputBaseState<M> {
 
         self.undo_manager.set_pending_intent(EditIntent::Atomic);
         self.replace_text_in_range_silent(None, "", window, cx);
+    }
+
+    /// Linux "select to copy": a selection made with the mouse goes to the
+    /// primary selection, where a middle click in another app pastes it, as
+    /// in GTK and Qt apps. A masked input keeps it out, like the clipboard.
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    pub(super) fn publish_primary_selection(&self, cx: &mut Context<Self>) {
+        if self.is_copyable() {
+            // Inputs mark embedded objects (an image, a table, a custom emoji) with characters
+            // from Unicode's Specials block, which are no text another app can show.
+            let text: String = self
+                .selected_texts()
+                .join("\n")
+                .chars()
+                .filter(|c| !('\u{FFF0}'..='\u{FFFC}').contains(c))
+                .collect();
+            if !text.is_empty() {
+                cx.write_to_primary(ClipboardItem::new_string(text));
+            }
+        }
+    }
+
+    #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+    pub(super) fn publish_primary_selection(&self, _: &mut Context<Self>) {}
+
+    /// Linux middle click: puts the caret where the click landed and pastes the primary
+    /// selection there through [`PastePrimary`], as GTK and Qt text fields do. Going through an
+    /// action lets an `Input` with an `on_paste` handler treat it like `Paste`. The press stops
+    /// here, so nothing behind the input (middle-click autoscroll) starts too. Other platforms
+    /// have no primary selection and ignore it.
+    pub(super) fn on_middle_mouse_down(
+        &mut self,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.disabled || !self.is_editable() || window.default_prevented() {
+            return;
+        }
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        {
+            cx.stop_propagation();
+            if cx.read_from_primary().is_none() {
+                return;
+            }
+            window.focus(&self.focus_handle, cx);
+            self.undo_manager.break_transaction_coalescing();
+            let (offset, line_end_affinity, _) = self.resolve_mouse_position(event.position);
+            self.move_to_with_affinity(offset, None, line_end_affinity, cx);
+            window.dispatch_action(Box::new(PastePrimary), cx);
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+        let _ = (event, cx);
+    }
+
+    /// Inserts the primary selection the way `Paste` inserts the clipboard.
+    pub(super) fn paste_primary(
+        &mut self,
+        _: &PastePrimary,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.is_editable() {
+            return;
+        }
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        if let Some(primary) = cx.read_from_primary() {
+            self.insert_clipboard(primary, window, cx);
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+        let _ = (window, cx);
     }
 
     pub(super) fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
@@ -4507,6 +4582,7 @@ impl<M: InputModeKind> Render for InputBaseState<M> {
                     .on_action(window.listener_for(&entity, InputBaseState::enter))
                     .on_action(window.listener_for(&entity, InputBaseState::escape))
                     .on_action(window.listener_for(&entity, InputBaseState::paste))
+                    .on_action(window.listener_for(&entity, InputBaseState::paste_primary))
                     .on_action(window.listener_for(&entity, InputBaseState::cut))
                     .on_action(window.listener_for(&entity, InputBaseState::undo))
                     .on_action(window.listener_for(&entity, InputBaseState::redo))
@@ -4580,6 +4656,10 @@ impl<M: InputModeKind> Render for InputBaseState<M> {
             .on_mouse_down(
                 MouseButton::Right,
                 window.listener_for(&entity, InputBaseState::on_mouse_down),
+            )
+            .on_mouse_down(
+                MouseButton::Middle,
+                window.listener_for(&entity, InputBaseState::on_middle_mouse_down),
             )
             .on_mouse_up(
                 MouseButton::Left,
@@ -8778,6 +8858,56 @@ mod tests {
             assert!(!state.selecting);
             assert!(state.column_select_start.is_none());
         });
+    }
+
+    /// A point on the first line of an editor, `x` past the line numbers.
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    fn first_line_point(
+        cx: &mut VisualTestContext,
+        input: &Entity<InputBaseState<EditorMode>>,
+        x: Pixels,
+    ) -> Point<Pixels> {
+        input.read_with(cx, |state, _| {
+            let layout = state.last_layout.as_ref().unwrap();
+            state.last_bounds.unwrap().origin
+                + point(layout.line_number_width + x, layout.line_height * 0.5)
+        })
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    #[gpui::test]
+    fn test_mouse_selection_fills_the_primary_selection(cx: &mut TestAppContext) {
+        cx.update(crate::init);
+        let view = InputView::<EditorMode>::new(cx);
+        let mut cx = VisualTestContext::from_window(view.window_handle.into(), cx);
+        setup_cursors(&mut cx, &view.input, "|abcd\nefgh");
+        let start = first_line_point(&mut cx, &view.input, px(0.));
+        let end = first_line_point(&mut cx, &view.input, px(400.));
+        let modifiers = gpui::Modifiers::default();
+        cx.simulate_mouse_down(start, MouseButton::Left, modifiers);
+        cx.simulate_mouse_move(end, MouseButton::Left, modifiers);
+        cx.simulate_mouse_up(end, MouseButton::Left, modifiers);
+        let primary = cx.update(|_, cx| cx.read_from_primary().and_then(|item| item.text()));
+        assert_eq!(primary.as_deref(), Some("abcd"));
+        assert!(cx.update(|_, cx| cx.read_from_clipboard()).is_none());
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    #[gpui::test]
+    fn test_middle_click_pastes_the_primary_selection_where_it_lands(cx: &mut TestAppContext) {
+        cx.update(crate::init);
+        let view = InputView::<EditorMode>::new(cx);
+        let mut cx = VisualTestContext::from_window(view.window_handle.into(), cx);
+        setup_cursors(&mut cx, &view.input, "abcd|");
+        cx.update(|_, cx| {
+            cx.write_to_primary(ClipboardItem::new_string("P".into()));
+            cx.write_to_clipboard(ClipboardItem::new_string("clipboard".into()));
+        });
+        let start = first_line_point(&mut cx, &view.input, px(0.));
+        let modifiers = gpui::Modifiers::default();
+        cx.simulate_mouse_down(start, MouseButton::Middle, modifiers);
+        cx.simulate_mouse_up(start, MouseButton::Middle, modifiers);
+        assert_cursors(&mut cx, &view.input, "P|abcd");
     }
 
     #[gpui::test]

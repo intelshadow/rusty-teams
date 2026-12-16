@@ -848,6 +848,18 @@ impl RenderOnce for Input {
             .relative()
             .children(overlays.floating)
             .when_some(paste_handler, |this, handler| {
+                // A middle click pastes the Linux primary selection through the same handler.
+                #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+                let this = this.capture_action({
+                    let handler = handler.clone();
+                    move |_: &gpui_base::input::PastePrimary, window, cx| {
+                        if let Some(primary) = cx.read_from_primary() {
+                            if handler(&primary, window, cx) {
+                                cx.stop_propagation();
+                            }
+                        }
+                    }
+                });
                 this.capture_action(move |_: &gpui_base::input::Paste, window, cx| {
                     if let Some(clipboard) = cx.read_from_clipboard() {
                         if handler(&clipboard, window, cx) {

@@ -1294,6 +1294,45 @@ mod tests {
         );
     }
 
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    #[gpui::test]
+    fn finished_mouse_selection_fills_the_primary_selection(cx: &mut TestAppContext) {
+        cx.update(crate::init);
+        let (_root, cx) = cx.add_window_view(|_, cx| InlinePluginTestRoot {
+            text_view: cx.new(|cx| TextViewState::markdown("quick select value", cx)),
+            width: px(420.),
+            font_size: px(16.),
+            source_format: false,
+            prepared_size: None,
+        });
+        let cx: &mut VisualTestContext = cx;
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let position = point(px(10.), px(10.));
+        cx.simulate_event(MouseDownEvent {
+            position,
+            modifiers: Modifiers::default(),
+            button: MouseButton::Left,
+            click_count: 2,
+            first_mouse: false,
+        });
+        cx.simulate_event(MouseUpEvent {
+            position,
+            modifiers: Modifiers::default(),
+            button: MouseButton::Left,
+            click_count: 2,
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.run_until_parked();
+
+        let primary = cx.update(|_, cx| cx.read_from_primary().and_then(|item| item.text()));
+        assert_eq!(primary.as_deref(), Some("quick"));
+        assert!(
+            cx.update(|_, cx| cx.read_from_clipboard()).is_none(),
+            "select to copy leaves the clipboard alone"
+        );
+    }
+
     #[gpui::test]
     fn triple_click_on_formula_selects_its_entire_mixed_line(cx: &mut TestAppContext) {
         cx.update(crate::init);
