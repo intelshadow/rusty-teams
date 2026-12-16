@@ -20,6 +20,7 @@ pub fn start(cx: &mut App) {
     let (Ok(executable), Some(layout)) = (std::env::current_exe(), Layout::current()) else {
         return;
     };
+    ensure_account_entry(&executable, &layout);
     // Before the package check: an `APPIMAGE` inherited from a launcher must not hide this copy.
     if linux_desktop::is_installed(&executable, &layout) {
         // Keeps the menu entry pointing at this file, e.g. after it was deleted by hand.
@@ -39,6 +40,35 @@ pub fn start(cx: &mut App) {
     if linux_desktop::should_offer_install(&executable, &layout, dont_ask) {
         // After the shell's first frame, so the dialog sits on top of the splash.
         cx.defer(move |cx| offer_install(executable, layout, cx));
+    }
+}
+
+/// A `--account` instance's windows carry the app id `rusty-teams-<name>`, which no installed
+/// entry matches, so on Wayland they got the generic icon. A hidden entry of that name gives
+/// them the app's icon. Flatpak exports its own entries and cannot write this one.
+fn ensure_account_entry(executable: &Path, layout: &Layout) {
+    let Some(account) = ::store::account::process().name() else {
+        return;
+    };
+    // A cargo build in `target/` gets no entry, like it gets no install offer: the entry would
+    // point at build output. Without the icon installed the entry would change nothing.
+    if std::env::var_os("FLATPAK_ID").is_some()
+        || linux_desktop::is_build_output(executable)
+        || !linux_desktop::icon_installed(layout)
+    {
+        return;
+    }
+    let executable = linux_desktop::launch_executable(
+        executable.to_path_buf(),
+        std::env::var_os("APPIMAGE").as_deref(),
+        std::env::var_os("APPDIR").as_deref(),
+    );
+    match linux_desktop::ensure_account_desktop_entry(layout, &executable, account) {
+        Ok(true) => linux_desktop::refresh_desktop_caches(layout),
+        Ok(false) => {}
+        Err(error) => app_base::diagnostics::record(format!(
+            "linux: account desktop entry not written: {error}"
+        )),
     }
 }
 

@@ -14,6 +14,8 @@ pub const ICON_NAME: &str = "rusty-teams";
 pub const BINARY_FILE_NAME: &str = "teams";
 pub const ICON_SIZES: [u32; 7] = [256, 128, 64, 48, 32, 24, 16];
 const INSTALL_FOLDER: &str = "rusty-teams";
+/// Marks the hidden entries written for `--account` instances, so uninstall finds them.
+const ACCOUNT_ENTRY_KEY: &str = "X-Rusty-Teams-Account";
 const DONT_ASK_META_KEY: &str = "linux.install.dont_ask";
 
 /// Cargo marks its target folder with `CACHEDIR.TAG`; a binary in
@@ -57,6 +59,15 @@ impl Layout {
     pub fn desktop_file(&self) -> PathBuf {
         self.applications_dir()
             .join(format!("{DESKTOP_ID}.desktop"))
+    }
+
+    /// The hidden entry of a named account. Its file name matches the instance's Wayland app
+    /// id (`rusty-teams-<name>`), which is how GNOME and KDE find a window's icon.
+    pub fn account_desktop_file(&self, account: &str) -> PathBuf {
+        self.applications_dir().join(format!(
+            "{}.desktop",
+            store::account::scoped_for(DESKTOP_ID, Some(account))
+        ))
     }
 
     pub fn icons_dir(&self) -> PathBuf {
@@ -137,6 +148,7 @@ pub const TRAY_GLYPH_NAMES: [&str; 2] = [
 pub fn uninstall(layout: &Layout) -> io::Result<()> {
     remove(layout.chosen_icon_marker())?;
     remove(layout.desktop_file())?;
+    remove_account_desktop_entries(layout)?;
     let install_dir = layout.install_dir();
     remove(layout.installed_binary())?;
     remove(install_dir.join(format!("{BINARY_FILE_NAME}.old")))?;
@@ -244,6 +256,98 @@ pub fn desktop_entry(executable: &Path) -> String {
         exec = exec_quoted(executable),
         try_exec = executable.display(),
     )
+}
+
+/// The entry of a `--account` instance: hidden from the menu (`NoDisplay`), it only gives the
+/// instance's windows, whose app id is `rusty-teams-<name>`, the app's icon and name in the
+/// dock and task switcher. `Exec` starts the same account again from a pinned dock icon.
+pub fn account_desktop_entry(executable: &Path, account: &str) -> String {
+    let app_id = store::account::scoped_for(DESKTOP_ID, Some(account));
+    format!(
+        "[Desktop Entry]\n\
+         Type=Application\n\
+         Name={name} ({account})\n\
+         Exec={exec} --account {account}\n\
+         Icon={ICON_NAME}\n\
+         StartupWMClass={app_id}\n\
+         NoDisplay=true\n\
+         Terminal=false\n\
+         {ACCOUNT_ENTRY_KEY}={account}\n",
+        name = crate::APP_NAME,
+        exec = exec_quoted(executable),
+    )
+}
+
+/// What a desktop entry should start: the AppImage file (the running binary sits in a mount
+/// that is gone after exit), the bare name for Nix (the store path changes with every update)
+/// or the running binary. `APPIMAGE` counts only while the binary runs from the AppImage's
+/// mount (`APPDIR`): a copy started from a process the AppImage launched inherits both.
+pub fn launch_executable(
+    executable: PathBuf,
+    appimage: Option<&std::ffi::OsStr>,
+    appdir: Option<&std::ffi::OsStr>,
+) -> PathBuf {
+    if let Some(appimage) = appimage.filter(|path| !path.is_empty())
+        && appdir.is_some_and(|appdir| !appdir.is_empty() && executable.starts_with(appdir))
+    {
+        return PathBuf::from(appimage);
+    }
+    match executable.file_name() {
+        Some(name) if executable.starts_with("/nix/store") => name.into(),
+        _ => executable,
+    }
+}
+
+/// Whether the `rusty-teams` icon is installed, for the user or system-wide; without it an entry
+/// cannot give a window the icon.
+pub fn icon_installed(layout: &Layout) -> bool {
+    let system = Layout::new("/usr/share");
+    ICON_SIZES
+        .iter()
+        .any(|size| layout.icon_file(*size).is_file() || system.icon_file(*size).is_file())
+}
+
+/// Writes the account's hidden entry unless it is already there as it would be written.
+/// Returns whether it wrote one.
+pub fn ensure_account_desktop_entry(
+    layout: &Layout,
+    executable: &Path,
+    account: &str,
+) -> io::Result<bool> {
+    let path = layout.account_desktop_file(account);
+    let entry = account_desktop_entry(executable, account);
+    if fs::read_to_string(&path).is_ok_and(|current| current == entry) {
+        return Ok(false);
+    }
+    fs::create_dir_all(layout.applications_dir())?;
+    fs::write(path, entry)?;
+    Ok(true)
+}
+
+/// Removes every entry `ensure_account_desktop_entry` wrote, and nothing else.
+fn remove_account_desktop_entries(layout: &Layout) -> io::Result<()> {
+    let entries = match fs::read_dir(layout.applications_dir()) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+    };
+    let prefix = format!("{DESKTOP_ID}-");
+    for entry in entries.flatten() {
+        let file_name = entry.file_name();
+        let Some(file_name) = file_name.to_str() else {
+            continue;
+        };
+        let ours = file_name.starts_with(&prefix)
+            && file_name.ends_with(".desktop")
+            && fs::read_to_string(entry.path()).is_ok_and(|text| {
+                text.lines()
+                    .any(|line| line.starts_with(&format!("{ACCOUNT_ENTRY_KEY}=")))
+            });
+        if ours {
+            remove(entry.path())?;
+        }
+    }
+    Ok(())
 }
 
 pub fn write_desktop_entry(layout: &Layout, executable: &Path) -> io::Result<()> {
@@ -489,6 +593,96 @@ mod tests {
         assert!(binary.exists());
         assert_installed(&installed, &layout, b"v2");
         assert!(!layout.install_dir().join("teams.partial").exists());
+    }
+
+    #[test]
+    fn an_account_entry_is_hidden_and_matches_the_account_window() {
+        let entry = account_desktop_entry(Path::new("/home/a/my apps/teams"), "work");
+        assert!(entry.contains("Exec=\"/home/a/my apps/teams\" --account work\n"));
+        assert!(entry.contains("Icon=rusty-teams\n"));
+        assert!(entry.contains("StartupWMClass=rusty-teams-work\n"));
+        assert!(entry.contains("NoDisplay=true\n"));
+        assert!(entry.contains("Name=Rusty Teams (work)\n"));
+        let layout = Layout::new("/home/a/.local/share");
+        assert_eq!(
+            layout.account_desktop_file("work"),
+            Path::new("/home/a/.local/share/applications/rusty-teams-work.desktop")
+        );
+    }
+
+    #[test]
+    fn an_account_entry_is_written_once_and_again_when_it_changes() {
+        let home = tempfile::tempdir().unwrap();
+        let layout = Layout::new(home.path());
+        let binary = Path::new("/opt/teams");
+        assert!(ensure_account_desktop_entry(&layout, binary, "work").unwrap());
+        assert!(!ensure_account_desktop_entry(&layout, binary, "work").unwrap());
+        assert!(
+            ensure_account_desktop_entry(&layout, Path::new("/opt/new/teams"), "work").unwrap()
+        );
+        let written = fs::read_to_string(layout.account_desktop_file("work")).unwrap();
+        assert!(written.contains("Exec=\"/opt/new/teams\" --account work\n"));
+    }
+
+    #[test]
+    fn a_desktop_entry_starts_the_appimage_or_the_nix_name() {
+        let running = PathBuf::from("/tmp/.mount_teamsX/usr/bin/teams");
+        let appimage = Some("/home/a/Teams.AppImage".as_ref());
+        let appdir = Some("/tmp/.mount_teamsX".as_ref());
+        assert_eq!(
+            launch_executable(running.clone(), appimage, appdir),
+            Path::new("/home/a/Teams.AppImage")
+        );
+        assert_eq!(
+            launch_executable(running.clone(), Some("".as_ref()), appdir),
+            running
+        );
+        // Inherited from an AppImage-launched process by a copy that does not run from it.
+        let installed = PathBuf::from("/home/a/.local/share/rusty-teams/teams");
+        assert_eq!(
+            launch_executable(installed.clone(), appimage, appdir),
+            installed
+        );
+        assert_eq!(
+            launch_executable(installed.clone(), appimage, None),
+            installed
+        );
+        assert_eq!(
+            launch_executable(
+                PathBuf::from("/nix/store/abc-rusty-teams/bin/teams"),
+                None,
+                None
+            ),
+            Path::new("teams")
+        );
+    }
+
+    #[test]
+    fn the_icon_counts_as_installed_in_the_user_hicolor() {
+        let home = tempfile::tempdir().unwrap();
+        let layout = Layout::new(home.path());
+        let user_icon = layout.icon_file(48);
+        let installed_before = icon_installed(&layout);
+        fs::create_dir_all(user_icon.parent().unwrap()).unwrap();
+        fs::write(&user_icon, b"png").unwrap();
+        assert!(icon_installed(&layout));
+        // Without the user icon only a system-wide one counts.
+        fs::remove_file(&user_icon).unwrap();
+        assert_eq!(icon_installed(&layout), installed_before);
+    }
+
+    #[test]
+    fn uninstall_removes_the_account_entries_it_wrote_and_nothing_else() {
+        let home = tempfile::tempdir().unwrap();
+        let layout = Layout::new(home.path());
+        ensure_account_desktop_entry(&layout, Path::new("/opt/teams"), "work").unwrap();
+        ensure_account_desktop_entry(&layout, Path::new("/opt/teams"), "home").unwrap();
+        let foreign = layout.applications_dir().join("rusty-teams-custom.desktop");
+        fs::write(&foreign, "[Desktop Entry]\nName=Mine\n").unwrap();
+        uninstall(&layout).unwrap();
+        assert!(!layout.account_desktop_file("work").exists());
+        assert!(!layout.account_desktop_file("home").exists());
+        assert!(foreign.is_file());
     }
 
     #[test]
